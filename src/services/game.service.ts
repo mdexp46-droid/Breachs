@@ -17,13 +17,16 @@ export class GameService {
   balance = signal<number>(0);
   lifetimeBalance = signal<number>(0);
   energy = signal<number>(1000);
-  
+
   // Levels
   levels = signal<Record<string, number>>({
     'multitap': 1,
     'energy_limit': 1,
     'recharge_speed': 1
   });
+
+  // Wallet
+  walletAddress = signal<string | null>(null);
 
   // HACK MODE STATE
   hackActive = signal<boolean>(false);
@@ -43,25 +46,25 @@ export class GameService {
 
   // Boost Definitions
   boosts: Boost[] = [
-    { 
-      id: 'multitap', 
-      name: 'BRUTE_FORCE_SCRIPT', 
-      description: 'Увеличивает силу атаки за клик (+1)', 
+    {
+      id: 'multitap',
+      name: 'BRUTE_FORCE_SCRIPT',
+      description: 'Увеличивает силу атаки за клик (+1)',
       baseCost: 100,
       type: 'multitap'
     },
-    { 
-      id: 'energy_limit', 
-      name: 'CAPACITY_EXPANDER', 
-      description: 'Расширяет буфер энергии (+500)', 
-      baseCost: 200, 
+    {
+      id: 'energy_limit',
+      name: 'CAPACITY_EXPANDER',
+      description: 'Расширяет буфер энергии (+500)',
+      baseCost: 200,
       type: 'energy_limit'
     },
-    { 
-      id: 'recharge_speed', 
-      name: 'RECHARGE_DAEMON', 
-      description: 'Ускоряет регенерацию потока (+1/сек)', 
-      baseCost: 500, 
+    {
+      id: 'recharge_speed',
+      name: 'RECHARGE_DAEMON',
+      description: 'Ускоряет регенерацию потока (+1/сек)',
+      baseCost: 500,
       type: 'recharge_speed'
     }
   ];
@@ -95,10 +98,54 @@ export class GameService {
   });
 
   constructor() {
+    this.loadState();
+
+    // Save State Effect
+    effect(() => {
+      const state = {
+        balance: this.balance(),
+        lifetimeBalance: this.lifetimeBalance(),
+        levels: this.levels(),
+        walletAddress: this.walletAddress()
+      };
+      localStorage.setItem('breach_game_state', JSON.stringify(state));
+    });
+
     // Game Loop (Recovery & Timer)
     setInterval(() => {
       this.tick();
     }, 1000);
+  }
+
+  private loadState() {
+    const saved = localStorage.getItem('breach_game_state');
+    if (saved) {
+      try {
+        const state = JSON.parse(saved);
+        if (state.balance) this.balance.set(state.balance);
+        if (state.lifetimeBalance) this.lifetimeBalance.set(state.lifetimeBalance);
+        if (state.levels) this.levels.set(state.levels);
+        if (state.walletAddress) this.walletAddress.set(state.walletAddress);
+        this.addLog("> DECRYPTING SAVED STATE: SUCCESS");
+      } catch (e) {
+        this.addLog("! ERROR: CORRUPT SAVE DATA");
+      }
+    }
+  }
+
+  connectWallet() {
+    if (this.walletAddress()) return;
+
+    this.addLog("> INITIALIZING WALLET_PROTOCOL...");
+    // Mock wallet connection
+    setTimeout(() => {
+      const mockAddr = '0x' + Array.from({ length: 8 }, () =>
+        Math.floor(Math.random() * 16).toString(16)).join('') + '...' +
+        Array.from({ length: 4 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+
+      this.walletAddress.set(mockAddr);
+      this.addLog(`> WALLET_CONNECTED: ${mockAddr}`);
+    }, 1500);
   }
 
   tick() {
@@ -107,7 +154,7 @@ export class GameService {
     const current = this.energy();
     const rate = this.rechargeRate();
 
-    if (current < max && !this.hackActive()) { // No regen during hack? Or keep it? Let's keep it.
+    if (current < max && !this.hackActive()) {
       this.energy.set(Math.min(max, current + rate));
     }
 
@@ -135,7 +182,6 @@ export class GameService {
       this.energy.set(currentEnergy - power);
       this.balance.update(b => b + power);
       this.lifetimeBalance.update(b => b + power);
-      this.addLog(`> BREACH_PACKET_SENT: +${power} DATA`);
       return true; // Success
     } else {
       this.addLog(`! ERROR: INSUFFICIENT ENERGY`);
@@ -147,7 +193,7 @@ export class GameService {
 
   startHack() {
     if (this.hackActive()) return;
-    
+
     this.hackActive.set(true);
     this.hackTimeLeft.set(30);
     this.hackLinesWritten.set(0);
@@ -156,26 +202,20 @@ export class GameService {
   }
 
   hackTap() {
-    // In hack mode, energy is not consumed? Or strictly by timer? 
-    // Let's make it skill based (speed), no energy cost for hack taps, just timer.
-    
     this.hackLinesWritten.update(n => n + 1);
-    
-    // Add a random code line
     const snippet = this.codeSnippets[Math.floor(Math.random() * this.codeSnippets.length)];
-    this.hackCodeLog.update(arr => [snippet, ...arr].slice(0, 14)); // Keep last 14 lines
-    
-    return true; // Always success in hack mode
+    this.hackCodeLog.update(arr => [snippet, ...arr].slice(0, 14));
+    return true;
   }
 
   endHack() {
     const lines = this.hackLinesWritten();
     const reward = lines * 10;
-    
+
     this.hackActive.set(false);
     this.balance.update(b => b + reward);
     this.lifetimeBalance.update(b => b + reward);
-    
+
     this.addLog(`>>> HACK COMPLETE. UPLOADED ${lines} LINES.`);
     this.addLog(`>>> REWARD RECEIVED: ${reward} DATA.`);
   }
